@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon 搜索自动采集器
 // @namespace    https://kuajing12345.com/
-// @version      1.6.0
+// @version      2.0
 // @description  在 Ozon 搜索结果/类目/品牌页注入浮动按钮，配置 n8n Webhook + 选品规则（评分/评论数/价格/跟卖数/上架天数）后自动滚动抓取并批量推送符合规则的商品。基于原"毛子ERP"插件逻辑剥离，无登录鉴权。
 // @author       昆仑
 // @match        https://www.ozon.ru/*

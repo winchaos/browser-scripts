@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ozon analyze
 // @namespace    https://kuajing12345.com/
-// @version      1.2.0
+// @version      2.0
 // @description  Ozon 透视眼：在 Ozon 卖家后台数据分析页面解锁 Premium Plus 数据（拦截 premium status 接口并伪造返回值，自动刷新表格）。
 // @author       昆仑
 // @match        https://seller.ozon.ru/*

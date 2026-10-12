@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1688 商品采集器
 // @namespace    https://kuajing12345.com/
-// @version      1.2.8
+// @version      2.0
 // @description  在 detail.1688.com 商品页注入浮动按钮，一键采集商品信息（标题/图片/视频/SKU/属性/描述/重量/起订量/阶梯价/供应商）。修复顿号分隔符/单值维度/sku-filter-button 文本兜底等多维度识别 bug。
 // @author       昆仑
 // @match        https://detail.1688.com/offer/*

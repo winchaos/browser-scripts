@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         西之月产品详情采集器
 // @namespace    https://kuajing12345.com/
-// @version      1.1.2
+// @version      2.0
 // @description  在西之月(westmonth.com)商品详情页注入浮动面板，通过前端 API 抓取产品完整信息（标题/品牌/属性表/SKU库存/类目/月销/图片/描述/批次号/价格），一键复制完整JSON或精简JSON。价格从下单结算区 DOM 提取（需登录态）。
 // @author       昆仑
 // @match        https://westmonth.com/products/*
