@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1688 商品采集器
 // @namespace    https://kuajing12345.com/
-// @version      2.0
+// @version      2.1
 // @description  在 detail.1688.com 商品页注入浮动按钮，一键采集商品信息（标题/图片/视频/SKU/属性/描述/重量/起订量/阶梯价/供应商）。修复顿号分隔符/单值维度/sku-filter-button 文本兜底等多维度识别 bug。
 // @author       昆仑
 // @match        https://detail.1688.com/offer/*
@@ -1225,6 +1225,13 @@
       document.body.appendChild(panel);
 
       panel.querySelector('.close').onclick = () => panel.classList.remove('open');
+      // 点击面板和采集按钮以外的区域时收起；不影响面板操作或下载触发的 click。
+      document.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !panel.classList.contains('open')) return;
+        const fab = document.getElementById('mz1688-fab');
+        if (panel.contains(event.target) || (fab && fab.contains(event.target))) return;
+        panel.classList.remove('open');
+      }, true);
       panel.querySelector('[data-act="copy"]').onclick = () => {
         if (!lastPayload) return;
         GM_setClipboard(JSON.stringify(lastPayload, null, 2), 'text');
