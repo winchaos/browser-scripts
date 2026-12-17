@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WB 商品详情与评论采集器
 // @namespace    aspiration/wb-product-review-collector
-// @version      2.0
+// @version      2.1
 // @updateURL    https://raw.githubusercontent.com/winchaos/browser-scripts/main/wb-product-review-collector.user.js
 // @downloadURL  https://raw.githubusercontent.com/winchaos/browser-scripts/main/wb-product-review-collector.user.js
 // @description  采集 Wildberries 商品页与评论页内容，可复制或下载 JSON
@@ -148,44 +148,94 @@
   }
 
   GM_addStyle(`
-    #aspiration-wb-collector { position:fixed; right:20px; bottom:24px; z-index:2147483647;
-      max-width:310px; padding:12px; border:1px solid #e3d9eb; border-radius:12px;
-      background:#fff; color:#251732; font:14px/1.5 system-ui,sans-serif; box-shadow:0 4px 20px #25173225; }
-    #aspiration-wb-collector button { margin:4px 6px 4px 0; padding:6px 9px; cursor:pointer;
-      border:0; border-radius:6px; background:#7628a1; color:white; font:inherit; }
-    #aspiration-wb-collector p { margin:4px 0 0; }
+    #wb-capture-fab, #aspiration-wb-collector { font: 14px/1.5 Inter, system-ui, sans-serif; }
+    #wb-capture-fab[hidden], #aspiration-wb-collector[hidden] { display: none !important; }
+    #wb-capture-fab { position: fixed; right: 24px; bottom: 24px; z-index: 2147483647;
+      border: 0; border-radius: 999px; padding: 11px 18px; font-weight: 700; color: white;
+      background: linear-gradient(125deg, #8724bb, #67129c); box-shadow: 0 5px 18px #64109c55;
+      cursor: grab; touch-action: none; user-select: none; }
+    #wb-capture-fab.dragging { cursor: grabbing; }
+    #aspiration-wb-collector { position: fixed; z-index: 2147483646;
+      right: 24px; bottom: 80px; width: min(620px, calc(100vw - 48px));
+      max-height: calc(100dvh - 100px); display: flex; flex-direction: column;
+      border: 1px solid #e7daef; border-radius: 16px; overflow: hidden;
+      color: #291638; background: #fff; box-shadow: 0 16px 54px #32114538; }
+    #aspiration-wb-collector header { display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; background: linear-gradient(105deg, #781dab, #951bc4); color: white; font-weight: 700; }
+    #aspiration-wb-collector .actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; }
+    #aspiration-wb-collector button { border: 1px solid #e5d5ee; border-radius: 8px; padding: 6px 11px;
+      background: #fff; color: #63238a; font: inherit; cursor: pointer; }
+    #aspiration-wb-collector button:hover { background: #f7effc; }
+    #aspiration-wb-collector button.primary { background: #7720aa; border-color: #7720aa; color: white; }
+    #aspiration-wb-collector button.primary:hover { background: #64198f; }
+    #aspiration-wb-collector button.close { padding: 0 8px; border-color: transparent;
+      background: transparent; color: white; font-size: 22px; line-height: 1.2; }
+    #aspiration-wb-collector button.close:hover { background: #ffffff26; }
+    #aspiration-wb-collector p { margin: 8px 16px; color: #64506f; }
+    #aspiration-wb-collector pre { margin: 0 16px 16px; padding: 12px; min-height: 0; overflow: auto;
+      max-height: 45dvh; border-radius: 9px; background: #f6f2fa; color: #352142;
+      white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 monospace; }
+    @media (max-width: 480px) {
+      #aspiration-wb-collector { right: 12px; width: calc(100vw - 24px); }
+    }
   `);
 
-  const panel = document.createElement('details');
-  panel.id = 'aspiration-wb-collector';
-  const summary = document.createElement('summary');
-  summary.textContent = 'WB 商品与评论采集';
-  panel.append(summary);
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  status.textContent = '先在详情页采集，再在同一标签页打开评论并采集。';
+  const fab = document.createElement('button');
+  fab.id = 'wb-capture-fab';
+  fab.type = 'button';
+  fab.textContent = 'WB 采集';
+  fab.setAttribute('aria-controls', 'aspiration-wb-collector');
+  fab.setAttribute('aria-expanded', 'false');
 
-  function addButton(label, action) {
+  const panel = document.createElement('section');
+  panel.id = 'aspiration-wb-collector';
+  panel.setAttribute('aria-label', 'WB 商品与评论采集结果');
+  panel.hidden = true;
+  panel.innerHTML = `
+    <header><span>采集结果 · WB 商品与评论</span>
+      <button type="button" class="close" aria-label="收起面板">×</button>
+    </header>
+    <div class="actions"></div>
+    <p role="status"></p>
+    <pre hidden></pre>
+  `;
+  const actions = panel.querySelector('.actions');
+  const status = panel.querySelector('[role="status"]');
+  const preview = panel.querySelector('pre');
+
+  function setPanel(open) {
+    panel.hidden = !open;
+    fab.setAttribute('aria-expanded', String(open));
+  }
+
+  function runCapture(action) {
+    preview.hidden = true;
+    try {
+      const result = capture();
+      preview.textContent = JSON.stringify(result, null, 2);
+      preview.hidden = false;
+      action?.(result);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
+  function addButton(label, action, primary = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.addEventListener('click', () => {
-      try {
-        action(capture());
-      } catch (error) {
-        status.textContent = error.message;
-      }
-    });
-    panel.append(button);
+    button.classList.toggle('primary', primary);
+    button.addEventListener('click', () => runCapture(action));
+    actions.append(button);
   }
 
-  addButton('采集当前页', () => {});
-  addButton('复制 JSON', result => {
-    GM_setClipboard(JSON.stringify(result, null, 2), 'text');
+  addButton('采集当前页');
+  addButton('复制 JSON', () => {
+    GM_setClipboard(preview.textContent, 'text');
     status.textContent += ' JSON 已复制。';
-  });
+  }, true);
   addButton('下载 JSON', result => {
-    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' });
+    const blob = new Blob([preview.textContent], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -196,16 +246,81 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     status.textContent += ' 已发起下载。';
   });
-  panel.append(status);
-  document.body.append(panel);
 
-  // WB 在同一文档内切换路由时，面板仍随当前地址更新。
-  let activePath = location.pathname;
-  setInterval(() => {
+  panel.querySelector('.close').addEventListener('click', () => {
+    setPanel(false);
+    fab.focus();
+  });
+  document.addEventListener('pointerdown', event => {
+    if (event.button === 0 && !panel.hidden && !panel.contains(event.target) && !fab.contains(event.target)) {
+      setPanel(false);
+    }
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !panel.hidden) {
+      setPanel(false);
+      fab.focus();
+    }
+  });
+
+  let drag;
+  let suppressClick = false;
+  function positionButton(left, top) {
+    fab.style.left = Math.max(0, Math.min(innerWidth - fab.offsetWidth, left)) + 'px';
+    fab.style.top = Math.max(0, Math.min(innerHeight - fab.offsetHeight, top)) + 'px';
+    fab.style.right = 'auto';
+    fab.style.bottom = 'auto';
+  }
+
+  fab.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const { left, top } = fab.getBoundingClientRect();
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top, moved: false };
+    suppressClick = false;
+    fab.setPointerCapture(event.pointerId);
+  });
+  fab.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    fab.classList.add('dragging');
+    positionButton(drag.left + dx, drag.top + dy);
+  });
+  function finishDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    suppressClick = drag.moved;
+    drag = null;
+    fab.classList.remove('dragging');
+  }
+  fab.addEventListener('pointerup', finishDrag);
+  fab.addEventListener('lostpointercapture', finishDrag);
+  window.addEventListener('resize', () => {
+    if (fab.hidden || !fab.style.left) return;
+    positionButton(parseFloat(fab.style.left), parseFloat(fab.style.top));
+  });
+  fab.addEventListener('click', event => {
+    if (suppressClick && event.detail > 0) {
+      suppressClick = false;
+      return;
+    }
+    const open = panel.hidden;
+    setPanel(open);
+    if (open) runCapture();
+  });
+
+  document.body.append(fab, panel);
+  let activePath = '';
+  function syncRoute() {
     if (activePath === location.pathname) return;
     activePath = location.pathname;
-    panel.hidden = !productRoute.test(activePath);
-    panel.open = false;
-  }, 400);
-  panel.hidden = !productRoute.test(location.pathname);
+    fab.hidden = !productRoute.test(activePath);
+    if (!fab.hidden && fab.style.left) {
+      positionButton(parseFloat(fab.style.left), parseFloat(fab.style.top));
+    }
+    setPanel(false);
+  }
+  syncRoute();
+  setInterval(syncRoute, 400);
 })();
