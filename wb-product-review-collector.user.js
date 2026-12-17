@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WB 商品详情与评论采集器
 // @namespace    aspiration/wb-product-review-collector
-// @version      2.1
+// @version      2.2
 // @updateURL    https://raw.githubusercontent.com/winchaos/browser-scripts/main/wb-product-review-collector.user.js
 // @downloadURL  https://raw.githubusercontent.com/winchaos/browser-scripts/main/wb-product-review-collector.user.js
 // @description  采集 Wildberries 商品页与评论页内容，可复制或下载 JSON
@@ -18,8 +18,8 @@
 
   const productRoute = /^\/catalog\/(\d+)\/(detail\.aspx|feedbacks(?:\.aspx)?)(?:\/|$)/;
   const reviewCards = '.feedbacks__item, .feedback, [data-testid="review-card"], [itemprop="review"]';
-  const reviewBody = '.feedback__content, .feedback__text, .feedback__text-wrap, [itemprop="reviewBody"]';
-  const gallery = '.product-page__gallery img, .product-page__slider img, .swiper-product-photo img, [itemprop="image"]';
+  const reviewBody = '[itemprop="reviewBody"], .feedback__content, .feedback__text, .feedback__text-wrap';
+  const gallery = 'img[alt^="Product image"], .product-page__gallery img, .product-page__slider img, .swiper-product-photo img, [itemprop="image"]';
   const text = node => (node?.innerText ?? node?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
   function first(root, selectors) {
@@ -48,27 +48,32 @@
   }
 
   function productData(id) {
-    const title = first(document, '.product-page__title, h1[itemprop="name"], main h1');
+    const title = first(document, 'h2[class*="productTitle--"], .product-page__title, h1[itemprop="name"], main h1');
     const pageId = first(document, '#productNmId, [itemprop="sku"]');
     if (!title || (pageId && /^\d+$/.test(pageId) && pageId !== id)) return null;
     const attributes = Object.create(null);
-    for (const row of document.querySelectorAll('.product-params__row, .product-params tr, .product-page__params tr')) {
-      const name = first(row, '.product-params__cell-decor, .product-params__name, th');
-      const value = first(row, '.product-params__value, td:last-child');
+    for (const key of document.querySelectorAll('th[class*="cellKey--"], .product-params__row th, .product-params tr th, .product-page__params tr th')) {
+      const name = text(key);
+      const value = first(key.parentElement, 'td[class*="cellValue--"], .product-params__value, td:last-child');
       if (name && value && name !== value) attributes[name] = value;
     }
     const photos = images(document, gallery);
     const cover = mediaUrl(first(document, 'meta[property="og:image"]'));
+    const feedback = document.querySelector('a[href^="/catalog/' + id + '/feedbacks"]');
+    const seller = document.querySelector('a[href^="/seller/"]');
     return {
       nm_id: id,
       title,
-      brand: first(document, '.product-page__header a[href*="/brands/"], .product-page__brand, [itemprop="brand"]'),
-      seller: first(document, '.seller-info__name, .seller-info__title, .product-seller__name'),
-      price_text: first(document, '.price-block__final-price, .red-price, [itemprop="price"]'),
-      old_price_text: first(document, '.price-block__old-price'),
-      rating_text: first(document, '.product-review__rating, [itemprop="ratingValue"]'),
+      brand: first(document, 'a[class*="brandBadgeWrapper--"], .product-page__header a[href*="/brands/"], .product-page__brand, [itemprop="brand"]'),
+      seller: first(document, '[class*="sellerAndBrandItemName--"], .seller-info__name, .seller-info__title, .product-seller__name'),
+      seller_url: mediaUrl(seller?.href),
+      price_text: first(document, '[class*="priceBlockFinalPrice--"], .price-block__final-price, .red-price, [itemprop="price"]'),
+      old_price_text: first(document, '[class*="priceBlockOldPrice--"], .price-block__old-price'),
+      rating_text: first(feedback || document, '[class*="ratingValue--"], .product-review__rating, [itemprop="ratingValue"]'),
+      rating_count_text: feedback && first(feedback, '[class*="reviewsRating--"] > :last-child'),
+      feedback_url: mediaUrl(feedback?.href),
       review_count_text: first(document, '.product-review__count-review, [itemprop="reviewCount"]'),
-      description: first(document, '.product-page__description, .option__text, [itemprop="description"]'),
+      description: first(document, '[class*="mdDescriptionText--"], .product-page__description, .option__text, [itemprop="description"]'),
       attributes,
       images: photos.length ? photos : [cover].filter(Boolean),
     };
@@ -77,23 +82,28 @@
   function collectReviews() {
     const cards = [...document.querySelectorAll(reviewCards)];
     return cards.filter(card => !card.querySelector(reviewCards)).map(card => {
-      const body = card.querySelector(reviewBody);
+      const body = card.querySelector('[itemprop="reviewBody"]') || card.querySelector(reviewBody);
       const content = text(body);
       const comment = first(card, '[itemprop="reviewBody"], .feedback__text') || content;
-      const star = card.querySelector('.feedback__rating, .feedback__stars, [class*="star"]');
+      const star = card.querySelector('[aria-label^="Оценка"]') ||
+        card.querySelector('.feedback__rating, .feedback__stars, [class*="star"]');
       const stars = star?.className?.toString().match(/(?:star|rating)(?:s)?[-_]+([1-5])\b/i)?.[1];
+      const ariaRating = star?.getAttribute('aria-label');
       const rating = first(card, '[itemprop="ratingValue"], [data-rating] meta') ||
-        star?.getAttribute('data-rating') || stars || star?.getAttribute('aria-label') || null;
+        star?.getAttribute('data-rating') || stars || ariaRating?.match(/Оценка\s+([1-5])/i)?.[1] || ariaRating || null;
+      const author = first(card, '[itemprop="author"], .feedback__name, .feedback__author');
+      const nameAndDate = first(card, '[class*="nameRow--"]');
       const photos = images(card, '.feedback__photos img, .feedback__photo img, .feedback__media img');
       if (!content && !rating && !photos.length) return null;
       return {
         id: card.getAttribute('data-feedback-id') || card.getAttribute('data-review-id') || null,
-        author: first(card, '.feedback__name, .feedback__author, [itemprop="author"]'),
-        date: first(card, 'time, .feedback__date, [itemprop="datePublished"]'),
+        author,
+        date: first(card, 'time, .feedback__date, [itemprop="datePublished"]') ||
+          (author && nameAndDate?.startsWith(author) ? nameAndDate.slice(author.length).trim() || null : null),
         rating,
         comment,
         content: content || null,
-        seller_reply: first(card, '.feedback__answer-text, .feedback__answer, .feedback__reply'),
+        seller_reply: first(card, '[class*="replySection--"] [class*="textItem--"], .feedback__answer-text, .feedback__answer, .feedback__reply'),
         images: photos,
       };
     }).filter(Boolean);
@@ -119,7 +129,12 @@
     const [, id, page] = route;
     const previous = readCapture(id);
     const currentProduct = page === 'detail.aspx' ? productData(id) : null;
-    const product = currentProduct || previous?.product;
+    const savedProduct = previous?.product;
+    const product = currentProduct ? {
+      ...currentProduct,
+      description: currentProduct.description || savedProduct?.description || null,
+      attributes: { ...savedProduct?.attributes, ...currentProduct.attributes },
+    } : savedProduct;
     const visibleReviews = collectReviews();
     if (!product && !visibleReviews.length) throw new Error('页面尚未读到商品或评论，请等页面加载后重试');
 
@@ -143,7 +158,12 @@
       return result;
     }
     const productStatus = product ? '已保存商品详情。' : '尚未采集商品详情。';
-    status.textContent = productStatus + '累计 ' + reviews.size + ' 条评论。展开或加载更多后可继续采集。';
+    status.textContent = productStatus + '累计 ' + reviews.size + ' 条评论。';
+    if (currentProduct && !product.description && document.querySelector('[class*="moreAboutButton--"]')) {
+      status.textContent += '展开「о товаре」后再次采集可补齐详情。';
+    } else if (page !== 'detail.aspx' && !visibleReviews.length) {
+      status.textContent += '当前页未读到评论，请等待加载或刷新后重试。';
+    }
     return result;
   }
 
@@ -156,7 +176,7 @@
       cursor: grab; touch-action: none; user-select: none; }
     #wb-capture-fab.dragging { cursor: grabbing; }
     #aspiration-wb-collector { position: fixed; z-index: 2147483646;
-      right: 24px; bottom: 80px; width: min(620px, calc(100vw - 48px));
+      right: 24px; bottom: 80px; width: min(680px, calc(100vw - 48px));
       max-height: calc(100dvh - 100px); display: flex; flex-direction: column;
       border: 1px solid #e7daef; border-radius: 16px; overflow: hidden;
       color: #291638; background: #fff; box-shadow: 0 16px 54px #32114538; }
@@ -173,7 +193,7 @@
     #aspiration-wb-collector button.close:hover { background: #ffffff26; }
     #aspiration-wb-collector p { margin: 8px 16px; color: #64506f; }
     #aspiration-wb-collector pre { margin: 0 16px 16px; padding: 12px; min-height: 0; overflow: auto;
-      max-height: 45dvh; border-radius: 9px; background: #f6f2fa; color: #352142;
+      max-height: 55dvh; border-radius: 9px; background: #201b28; color: #f1e8ff;
       white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 monospace; }
     @media (max-width: 480px) {
       #aspiration-wb-collector { right: 12px; width: calc(100vw - 24px); }
@@ -234,6 +254,15 @@
     GM_setClipboard(preview.textContent, 'text');
     status.textContent += ' JSON 已复制。';
   }, true);
+  addButton('复制图片链接', result => {
+    const links = result.product?.images || [];
+    if (!links.length) {
+      status.textContent += ' 暂无商品图片。';
+      return;
+    }
+    GM_setClipboard(links.join('\n'), 'text');
+    status.textContent += ' 已复制 ' + links.length + ' 个图片链接。';
+  });
   addButton('下载 JSON', result => {
     const blob = new Blob([preview.textContent], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
